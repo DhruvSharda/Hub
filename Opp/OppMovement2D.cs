@@ -5,11 +5,12 @@ public class OpponentMovement2D : MonoBehaviour
 {
     public float speed = 2f;
     public float stopDistance = 0.6f;
-    private Vector2 lastPosition;
-private float stuckTimer;
 
-public float stuckThreshold = 0.01f;
-public float stuckTime = 0.2f;
+    private Vector2 lastPosition;
+    private float stuckTimer;
+
+    public float stuckThreshold = 0.01f;
+    public float stuckTime = 0.2f;
 
     public Transform target;
     public LayerMask obstacleMask;
@@ -28,6 +29,11 @@ public float stuckTime = 0.2f;
     private int pathIndex;
     private bool usingPath;
 
+    // 🔥 NEW: CHASE RADIUS SYSTEM
+    public float chaseRadius = 5f;
+    public float stopChaseRadius = 6f;
+    private bool isChasing;
+
     void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
@@ -42,7 +48,31 @@ public float stuckTime = 0.2f;
         Vector2 toTarget = (Vector2)target.position - currentPos;
 
         float dist = toTarget.magnitude;
-        bool isStopping = dist <= stopDistance;
+
+        // 🔥 NEW: CHASE LOGIC (ADDED)
+        if (!isChasing && dist <= chaseRadius)
+            isChasing = true;
+        else if (isChasing && dist >= stopChaseRadius)
+            isChasing = false;
+
+        if (!isChasing)
+{
+    moveInput = Vector2.zero;
+    usingPath = false;
+    path = null;
+
+    animator.SetFloat("speed", 0f);
+
+    // 🔥 NEW: FREEZE ANIMATION AT FIRST FRAME
+    AnimatorStateInfo state = animator.GetCurrentAnimatorStateInfo(0);
+    animator.Play(state.fullPathHash, 0, 0f);
+    animator.speed = 0f;
+
+    return;
+}
+
+        float dist2 = dist; // 🔥 keep original flow untouched
+        bool isStopping = dist2 <= stopDistance;
 
         // =========================
         // 🛑 STOP (HARD STOP FIX)
@@ -90,7 +120,6 @@ public float stuckTime = 0.2f;
                     Vector2 next = path[pathIndex];
                     Vector2 dir = (next - currentPos).normalized;
 
-                    // 🔥 FIXED LERP (FRAME INDEPENDENT)
                     moveInput = Vector2.Lerp(moveInput, dir, 8f * Time.deltaTime);
 
                     if (Vector2.Distance(currentPos, next) < 0.3f)
@@ -106,24 +135,18 @@ public float stuckTime = 0.2f;
                 usingPath = false;
                 path = null;
 
-                // 🔥 FIXED LERP (FRAME INDEPENDENT)
                 moveInput = Vector2.Lerp(moveInput, desired, 8f * Time.deltaTime);
             }
         }
 
-        // 🔥 SNAP STOP (KILLS LAST BIT OF SLIDE)
         if (isStopping && moveInput.magnitude < 0.05f)
         {
             moveInput = Vector2.zero;
         }
 
-        // STORE LAST DIR
         if (moveInput.magnitude > 0.05f)
             lastMoveDir = moveInput.normalized;
 
-        // =========================
-        // 🎬 ANIMATION (STABLE)
-        // =========================
         animator.SetFloat("moveX", lastMoveDir.x);
         animator.SetFloat("moveY", lastMoveDir.y);
         animator.SetFloat("speed", moveInput.magnitude);
@@ -139,109 +162,101 @@ public float stuckTime = 0.2f;
             animator.speed = 1f;
         }
 
-        // 🔄 FLIP
         if (lastMoveDir.x > 0.1f)
             transform.localScale = new Vector3(1, 1, 1);
         else if (lastMoveDir.x < -0.1f)
             transform.localScale = new Vector3(-1, 1, 1);
 
         // =========================
-// 🔥 STUCK DETECTION SYSTEM
-// =========================
+        // 🔥 STUCK DETECTION SYSTEM
+        // =========================
 
-float movedDist = Vector2.Distance(currentPos, lastPosition);
+        float movedDist = Vector2.Distance(currentPos, lastPosition);
 
-if (moveInput.magnitude > 0.1f && movedDist < stuckThreshold)
-{
-    stuckTimer += Time.deltaTime;
-
-    if (stuckTimer > stuckTime)
-    {
-        Vector2 toTargetDir = ((Vector2)target.position - currentPos).normalized;
-
-        // 🔥 MORE DIRECTIONS (8 directions)
-        Vector2[] dirs = new Vector2[]
+        if (moveInput.magnitude > 0.1f && movedDist < stuckThreshold)
         {
-            moveInput,
-            new Vector2(-moveInput.y, moveInput.x),
-            new Vector2(moveInput.y, -moveInput.x),
-            -moveInput,
+            stuckTimer += Time.deltaTime;
 
-            (moveInput + toTargetDir).normalized,
-            (moveInput - toTargetDir).normalized,
-            (new Vector2(-moveInput.y, moveInput.x) + toTargetDir).normalized,
-            (new Vector2(moveInput.y, -moveInput.x) + toTargetDir).normalized
-        };
-
-        Vector2 bestDir = Vector2.zero;
-        float bestScore = float.MinValue;
-
-        foreach (Vector2 dir in dirs)
-        {
-            Vector2 norm = dir.normalized;
-
-            RaycastHit2D hit = Physics2D.CircleCast(
-                currentPos,
-                radius,
-                norm,
-                checkDistance * 0.8f, // 🔥 slightly shorter = less false blocking
-                obstacleMask
-            );
-
-            if (hit.collider != null)
-                continue;
-
-            // 🔥 STRONGER TARGET BIAS
-            float score = Vector2.Dot(norm, toTargetDir);
-
-            if (score > bestScore)
+            if (stuckTimer > stuckTime)
             {
-                bestScore = score;
-                bestDir = norm;
+                Vector2 toTargetDir = ((Vector2)target.position - currentPos).normalized;
+
+                Vector2[] dirs = new Vector2[]
+                {
+                    moveInput,
+                    new Vector2(-moveInput.y, moveInput.x),
+                    new Vector2(moveInput.y, -moveInput.x),
+                    -moveInput,
+                    (moveInput + toTargetDir).normalized,
+                    (moveInput - toTargetDir).normalized,
+                    (new Vector2(-moveInput.y, moveInput.x) + toTargetDir).normalized,
+                    (new Vector2(moveInput.y, -moveInput.x) + toTargetDir).normalized
+                };
+
+                Vector2 bestDir = Vector2.zero;
+                float bestScore = float.MinValue;
+
+                foreach (Vector2 dir in dirs)
+                {
+                    Vector2 norm = dir.normalized;
+
+                    RaycastHit2D hit2 = Physics2D.CircleCast(
+                        currentPos,
+                        radius,
+                        norm,
+                        checkDistance * 0.8f,
+                        obstacleMask
+                    );
+
+                    if (hit2.collider != null)
+                        continue;
+
+                    float score = Vector2.Dot(norm, toTargetDir);
+
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestDir = norm;
+                    }
+                }
+
+                if (bestDir == Vector2.zero)
+                {
+                    Collider2D col = Physics2D.OverlapCircle(currentPos, radius, obstacleMask);
+
+                    if (col != null)
+                    {
+                        Vector2 closest = col.ClosestPoint(currentPos);
+                        Vector2 away = (currentPos - closest).normalized;
+
+                        bestDir = (away + toTargetDir * 0.3f).normalized;
+                    }
+                }
+
+                if (bestDir != Vector2.zero)
+                {
+                    moveInput = Vector2.Lerp(moveInput, bestDir, 0.7f);
+                }
+
+                if (usingPath)
+                {
+                    pathIndex = Mathf.Min(pathIndex + 1, path.Count - 1);
+                }
+                else
+                {
+                    usingPath = false;
+                    path = null;
+                }
+
+                stuckTimer = 0f;
             }
-        }
-
-        // 🔥 NO RANDOM — PURE GEOMETRIC ESCAPE
-        if (bestDir == Vector2.zero)
-        {
-            Collider2D col = Physics2D.OverlapCircle(currentPos, radius, obstacleMask);
-
-            if (col != null)
-            {
-                Vector2 closest = col.ClosestPoint(currentPos);
-                Vector2 away = (currentPos - closest).normalized;
-
-                // 🔥 slight bias toward target
-                bestDir = (away + toTargetDir * 0.3f).normalized;
-            }
-        }
-
-        if (bestDir != Vector2.zero)
-        {
-            // 🔥 SMOOTH CHANGE (NO SHARP SNAP)
-            moveInput = Vector2.Lerp(moveInput, bestDir, 0.7f);
-        }
-
-        // 🔥 DO NOT RESET PATH EVERY TIME
-        if (usingPath)
-        {
-            pathIndex = Mathf.Min(pathIndex + 1, path.Count - 1);
         }
         else
         {
-            usingPath = false;
-            path = null;
+            stuckTimer = 0f;
         }
 
-        stuckTimer = 0f;
-    }
-}
-else
-{
-    stuckTimer = 0f;
-}
-
-lastPosition = currentPos;
+        lastPosition = currentPos;
     }
 
     void FixedUpdate()

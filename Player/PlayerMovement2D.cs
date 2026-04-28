@@ -10,6 +10,13 @@ public class PlayerMovement2D : MonoBehaviour
     private Vector2 moveInput;
     private Vector2 lastMoveDir;
 
+    bool isJumping;
+    private float startY;
+    private float jumpTmer=0f;
+    private float prevHeight = 0f;
+    public float jumpHeight=1.5f;
+    public float jumpDuration=0.5f;
+
     void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
@@ -42,6 +49,7 @@ public class PlayerMovement2D : MonoBehaviour
         else if (Keyboard.current.wKey.isPressed || Keyboard.current.upArrowKey.isPressed)
             keyboardInput.y = 1;
 
+            
         if (keyboardInput != Vector2.zero)
             input = keyboardInput;
 
@@ -53,6 +61,41 @@ public class PlayerMovement2D : MonoBehaviour
         {
             lastMoveDir = moveInput;
         }
+
+//Jumping
+        
+        if (!isJumping &&(Keyboard.current.spaceKey.isPressed || Gamepad.current.aButton.isPressed))
+        {
+            isJumping=true;
+            gameObject.layer = LayerMask.NameToLayer("PlayerJump");
+            GetComponent<Sorting>().enabled = false;
+            jumpTmer=0f;
+            startY=transform.position.y;
+        }
+
+        if (isJumping)
+{
+    jumpTmer += Time.deltaTime;
+    float t = jumpTmer / jumpDuration;
+
+    float height = Mathf.Sin(t * Mathf.PI) * jumpHeight;
+
+    float deltaHeight = height - prevHeight; // ✅ only add difference
+
+    Vector3 pos = transform.position;
+    pos.y += deltaHeight; // ✅ preserves movement + adds jump
+    transform.position = pos;
+
+    prevHeight = height;
+
+    if (t >= 1f)
+    {
+        isJumping = false;
+        gameObject.layer = LayerMask.NameToLayer("Default");
+        GetComponent<Sorting>().enabled = true;
+        prevHeight = 0f;
+    }
+}
 
         // 🎬 Animator
         animator.SetFloat("moveX", lastMoveDir.x);

@@ -4,14 +4,22 @@ public class Sorting : MonoBehaviour
 {
     private SpriteRenderer sr;
 
+    private int offset = 0;   // 🔥 replaces fixedOrder
+    public int multiplier = 10; // keep small to avoid limits
+
     void Awake()
     {
         sr = GetComponent<SpriteRenderer>();
     }
 
+    public void SetSortingOffset(int value)
+    {
+        offset = value;
+    }
+
     void LateUpdate()
     {
-        // Multiply for precision (important)
-        sr.sortingOrder = Mathf.RoundToInt(-transform.position.y * 100);
+        float bottomY = sr.bounds.min.y;
+        sr.sortingOrder = Mathf.RoundToInt(-bottomY * multiplier) + offset;
     }
 }
